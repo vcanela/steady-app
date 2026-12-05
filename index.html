@@ -79,7 +79,8 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   border-radius: 2px; background: var(--marker); opacity: .55; transition: left .6s ease; }
 .bar.chase { margin-top: 30px; }
 .bar .ghost { position: absolute; top: -27px; transform: translateX(-50%); font-size: 17px; line-height: 1; transition: left .6s ease; }
-.lead { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--c); }
+.lead { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--c); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fresh-link { background: none; border: 0; color: var(--link); font-size: 13px; font-weight: 600; padding: 8px 0 8px 8px; margin: -8px 0; white-space: nowrap; }
 .bar-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
 
 .stats { display: grid; grid-template-columns: 64px 1fr 1fr; gap: 12px; align-items: center; margin-top: 14px; }
@@ -399,6 +400,9 @@ let currentDay = todayStr();
    - Today's target is fixed from the position at the start of the day
      (t.day.startPos), so the goalpost doesn't move while working.
    ===================================================================== */
+// Rest days taken under the current plan (a fresh start begins a new plan; older rests stay for the history)
+const planRests = t => t.rests.filter(d => d >= t.created);
+
 function stats(t, pos = t.pos) {
   const off = t.start - 1;
   const total = t.end - off;
@@ -406,8 +410,8 @@ function stats(t, pos = t.pos) {
   const remaining = total - done;
   const daysLeft = diffDays(currentDay, t.deadline) + 1;
   const restToday = t.rests.includes(currentDay);
-  const pastRests = t.rests.filter(d => d < currentDay).length;
-  const restLeft = Math.max(0, t.restTotal - t.rests.length);
+  const pastRests = planRests(t).filter(d => d < currentDay).length;
+  const restLeft = Math.max(0, t.restTotal - planRests(t).length);
   const w = daysLeft - Math.max(0, t.restTotal - pastRests);       // planned working days from today on
   const startPos = t.day && t.day.date === currentDay ? t.day.startPos : t.pos;
   const startDone = clamp(startPos - off, 0, total);
@@ -464,7 +468,7 @@ function message(t, s) {
     return early > 0 ? `Finished ${pl(early, 'day')} early. Well done.`
                      : pick(['Finished. Well done.', 'Done and dusted.', 'Complete. That took steady work.']);
   }
-  if (s.status === 'late') return `The deadline has passed with ${pl(s.remaining, 'page')} left. Tap ⋯ to pick a new date.`;
+  if (s.status === 'late') return `The deadline has passed with ${pl(s.remaining, 'page')} left. A fresh start sets a new date.`;
   if (s.restToday) return pick(['Rest day. The plan already allows for it.',
                                 "Recharge today. Your daily target won't change.",
                                 'Rest is part of the plan. See you tomorrow.']);
@@ -572,13 +576,15 @@ function taskCard(t) {
     </div>
     <div class="bar-label"><span>${s.done} of ${s.total} pages</span>
       <span>${Math.floor(s.done / s.total * 100)}% · <button class="hist-link" data-action="history" data-id="${t.id}">History ›</button></span></div>
-    ${live ? `<div class="lead">${leadText(s)}</div>` : ''}
+    ${live ? `<div class="lead"><span>${leadText(s)}</span>${s.lead <= -2 * s.r0
+      ? `<button class="fresh-link" data-action="fresh" data-id="${t.id}">Fresh start ›</button>` : ''}</div>` : ''}
     ${live ? `<div class="stats">${ring(s)}
       <div class="stat"><div class="k">From tomorrow</div><div class="v">${s.nextRate == null ? 'Last day' : s.nextRate === 0 ? 'All done' : `${s.nextRate} a day`}</div></div>
       <div class="stat"><div class="k">Rest days</div><div class="v">${s.restLeft} left</div></div></div>` : ''}
     <p class="msg">${esc(message(t, s))}</p>
     <div class="actions">${live ? `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>${restBtn}`
-      : s.status === 'late' ? `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>` : ''}</div>
+      : s.status === 'late' ? `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>
+        <button class="btn secondary" data-action="fresh" data-id="${t.id}">Fresh start</button>` : ''}</div>
   </article>`;
 }
 
@@ -661,11 +667,12 @@ function taskForm(t) {
         <input id="f-rest" type="number" inputmode="numeric" min="0" value="${v.restTotal}"></label>
       <p class="preview" id="f-preview"></p>
       <p class="error" id="f-error"></p>
+      ${isNew || t.pos >= t.end ? '' : '<button class="btn secondary wide" id="f-fresh">Fresh start</button>'}
       ${isNew ? '' : '<button class="btn danger" id="f-delete">Delete task</button>'}
     </div>`, sheet => {
     const f = id => sheet.querySelector(id);
     let restTouched = !isNew;
-    const pastRests = t ? t.rests.filter(d => d < currentDay).length : 0;
+    const pastRests = t ? planRests(t).filter(d => d < currentDay).length : 0;
 
     // Read and validate the form. Returns the values, or a string describing the problem.
     const read = () => {
@@ -682,7 +689,7 @@ function taskForm(t) {
       const days = diffDays(currentDay, deadline) + 1;
       if (days < 1 && pos < end) return 'Pick a finish date from today onwards.';
       if (rest < 0) return 'Rest days cannot be negative.';
-      if (t && rest < t.rests.length) return `You've already used ${pl(t.rests.length, 'rest day')}.`;
+      if (t && rest < planRests(t).length) return `You've already used ${pl(planRests(t).length, 'rest day')}.`;
       if (pos < end && rest - pastRests > days - 1) return 'That is more rest days than the time allows.';
       return { name, kind, start, end, pos, deadline, rest, days };
     };
@@ -721,6 +728,7 @@ function taskForm(t) {
       }
       save(); closeSheet(); render();
     };
+    if (f('#f-fresh')) f('#f-fresh').onclick = () => freshSheet(t);
     if (!isNew) f('#f-delete').onclick = () => {
       if (!confirm(`Delete "${t.name}"? This can't be undone.`)) return;
       S.tasks = S.tasks.filter(x => x !== t);
@@ -811,8 +819,9 @@ function setPos(t, p, quiet) {
 function dailyLog(t) {
   const rows = [];
   const last = t.doneOn && t.doneOn < currentDay ? t.doneOn : currentDay;
-  let prev = t.pos0;
-  for (let d = t.created; d <= last; d = addDays(d, 1)) {
+  const origin = t.origin || { date: t.created, pos: t.pos0 };   // the very first start, before any fresh start
+  let prev = origin.pos;
+  for (let d = origin.date; d <= last; d = addDays(d, 1)) {
     const end = d === currentDay ? t.pos : (t.history[d] ?? prev);
     const read = Math.max(0, end - prev);
     prev = end;
@@ -843,7 +852,7 @@ function historySheet(t) {
 
   openSheet(`<div class="sheet-head"><span></span><h3>History</h3><button class="link-btn" data-close>Close</button></div>
     <div class="form">
-      <p class="muted">${t.kind === 'workbook' ? '📝' : '📖'} ${esc(t.name)}, since ${fmt(t.created)}</p>
+      <p class="muted">${t.kind === 'workbook' ? '📝' : '📖'} ${esc(t.name)}, since ${fmt(t.origin ? t.origin.date : t.created)}</p>
       <div class="tiles">
         <div class="tile"><div class="k">Pages read</div><div class="v">${total}</div></div>
         <div class="tile"><div class="k">Best day</div><div class="v">${best ? best.read : 0}</div>
@@ -855,14 +864,65 @@ function historySheet(t) {
     </div>`);
 }
 
+/* ---------- Fresh start ----------
+   Starts a new plan from today: the ghost moves to the current page and draws a
+   new steady line to the deadline. Pages, history and earned celebrations stay;
+   unused rest days carry over. The deadline can be moved at the same time. */
+function freshStart(t, deadline) {
+  t.origin = t.origin || { date: t.created, pos: t.pos0 };
+  const usedBefore = planRests(t).filter(d => d < currentDay).length;
+  t.restTotal = Math.max(0, t.restTotal - usedBefore);
+  t.created = currentDay;
+  t.pos0 = t.pos;
+  t.deadline = deadline;
+  t.restTotal = Math.min(t.restTotal, diffDays(currentDay, deadline));   // always leave at least one working day
+}
+
+function freshSheet(t) {
+  const startDate = t.deadline >= currentDay ? t.deadline : addDays(currentDay, 13);
+  openSheet(`${head('Fresh start', 'Start')}
+    <div class="form">
+      <p>Your pages and history stay. The ghost moves to where you are now and sets off again from today.</p>
+      <label>Finish by<input id="fs-date" type="date" min="${currentDay}" value="${startDate}"></label>
+      <p class="preview" id="fs-preview"></p>
+      <p class="error" id="fs-error"></p>
+      <button class="btn primary wide" id="fs-go">Fresh start</button>
+    </div>`, sheet => {
+    const input = sheet.querySelector('#fs-date');
+    // Daily rate after a fresh start with the given deadline, worked out on a copy of the task
+    const rateFor = date => { const copy = JSON.parse(JSON.stringify(t)); freshStart(copy, date); const s = stats(copy);
+      return { rate: Math.ceil(s.remaining / Math.max(1, s.w)), left: s.remaining }; };
+    const update = () => {
+      sheet.querySelector('#fs-error').textContent = '';
+      const date = input.value;
+      if (!date || date < currentDay) { sheet.querySelector('#fs-preview').textContent = 'Pick a date from today onwards.'; return; }
+      const now = rateFor(date);
+      let text = `${pl(now.left, 'page')} left, due ${fmt(date)}: about ${now.rate} a day.`;
+      if (t.deadline >= currentDay && date !== t.deadline) text += ` Keeping ${fmt(t.deadline)} would be ${rateFor(t.deadline).rate} a day.`;
+      sheet.querySelector('#fs-preview').textContent = text;
+    };
+    input.addEventListener('input', update);
+    update();
+    const go = () => {
+      const date = input.value;
+      if (!date || date < currentDay) { sheet.querySelector('#fs-error').textContent = 'Pick a date from today onwards.'; return; }
+      freshStart(t, date);
+      save(); closeSheet(); render();
+      toast('Fresh start. The ghost is back beside you.', `About ${rateFor(date).rate} a day from here.`);
+    };
+    sheet.querySelector('#save').onclick = go;
+    sheet.querySelector('#fs-go').onclick = go;
+  });
+}
+
 /* ---------- Rest days ---------- */
 function toggleRest(t) {
   const i = t.rests.indexOf(currentDay);
   if (i >= 0) { t.rests.splice(i, 1); toast('Rest day undone.'); }
-  else if (t.rests.length < t.restTotal) { t.rests.push(currentDay); toast('Rest day taken. Your rate stays the same.'); }
+  else if (planRests(t).length < t.restTotal) { t.rests.push(currentDay); toast('Rest day taken. Your rate stays the same.'); }
   save(); render();
 }
-const canRest = (t, d) => t.pos < t.end && d >= t.created && d <= t.deadline && !t.rests.includes(d) && t.rests.length < t.restTotal;
+const canRest = (t, d) => t.pos < t.end && d >= t.created && d <= t.deadline && !t.rests.includes(d) && planRests(t).length < t.restTotal;
 
 // Days since the app was last opened, oldest first, at most the last 14
 function missedDays() {
@@ -1125,6 +1185,7 @@ function settingsSheet() {
         <span class="legend" style="background:var(--ahead)"></span>ahead,
         <span class="legend" style="background:var(--ontrack)"></span>level,
         <span class="legend" style="background:var(--behind)"></span>caught.</p>
+      <p><b>Fresh start</b> (in a task's ⋯ menu, or under the bar when the ghost is 2 days ahead): the ghost moves to where you are and starts again from today. Your pages and history stay, and you can move the deadline at the same time.</p>
       <p>Once today's target is done, Steady may suggest a few extra pages to build a lead. It never asks for more than half a day extra, and stops asking once you're 3 days ahead.</p>
       <p><b>Rest days</b> are built into the plan, so taking one doesn't raise your target. If you miss days without opening the app, Steady asks whether they were rest days.</p>
       <p>Chores reset every Monday.</p>
@@ -1214,6 +1275,7 @@ document.addEventListener('click', e => {
     case 'edit-task': return taskForm(t);
     case 'log': return logSheet(t);
     case 'history': return historySheet(t);
+    case 'fresh': return freshSheet(t);
     case 'rest': return toggleRest(t);
     case 'add-chore': return choreForm();
     case 'edit-chore': return choreForm(S.chores.find(c => c.id === id));
