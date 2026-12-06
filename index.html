@@ -139,7 +139,7 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
 @keyframes fade { from { opacity: 0; } }
 
 .form label { display: block; font-size: 14px; font-weight: 500; color: var(--muted); margin-top: 16px; }
-.form input[type=text], .form input[type=number], .form input[type=date], .form textarea {
+.form input[type=text], .form input[type=number], .form input[type=date], .form input[type=time], .form textarea {
   display: block; width: 100%; margin-top: 6px; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--card); color: var(--text); font: inherit; font-size: 17px; -webkit-appearance: none; min-height: 48px; }
 .form input::-webkit-date-and-time-value { text-align: left; }
@@ -227,6 +227,34 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
   font-size: 15px; transition: .25s; z-index: 70; pointer-events: none; width: max-content; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast .sub { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; opacity: .8; }
+.toast.has-action { display: flex; align-items: center; gap: 16px; text-align: left; }
+.toast.show.has-action { pointer-events: auto; }
+.toast-undo { background: none; border: 0; color: var(--gold); font-weight: 700; font-size: 15px; padding: 8px 0 8px 4px; }
+
+/* ---------- Banners, finishing summary, tour ---------- */
+.when { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.banner { --c: var(--ontrack); }
+.banner p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; }
+.banner-head { display: flex; justify-content: space-between; align-items: center; }
+.banner-title { font-weight: 600; font-size: 16px; }
+.review-line { font-size: 15px !important; }
+.finish { text-align: center; }
+.finish-hero { font-size: 56px; margin-top: 24px; }
+.finish-title { font-size: 24px; font-weight: 700; margin: 6px 0 4px; }
+.finish .tiles { text-align: left; }
+.finish-note { margin: 14px 0 0; }
+.finish-undo { display: block; margin: 14px auto 0; font-size: 14px; }
+.tour { display: flex; flex-direction: column; min-height: calc(100% - 24px); padding-top: 24px; }
+.tour-body { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.tour-body p { font-size: 17px; line-height: 1.5; color: var(--muted); margin: 8px auto 0; max-width: 32ch; }
+.tour-body .form { text-align: left; margin-top: 12px; }
+.tour-icon { font-size: 60px; }
+.tour-title { font-size: 26px; font-weight: 700; margin-top: 10px; }
+.tour-dots { display: flex; justify-content: center; gap: 8px; margin: 20px 0; }
+.tour-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--track); }
+.tour-dots i.on { background: var(--brand); }
+.tour-nav { display: flex; gap: 10px; }
+.tour-nav .btn { flex: 1; }
 .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 60; }
 .confetti i { position: absolute; top: -14px; width: 8px; height: 12px; border-radius: 2px; animation: fall 1.8s ease-in forwards; }
 @keyframes fall { to { transform: translate(var(--x), 105vh) rotate(var(--r)); } }
@@ -247,6 +275,7 @@ h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacin
     </button>
   </header>
 
+  <div id="banners"></div>
   <div class="section-head"><h2>Tasks</h2><button class="link-btn" data-action="add-task">+ Add</button></div>
   <div id="tasks"></div>
 
@@ -511,8 +540,64 @@ function message(t, s) {
    ===================================================================== */
 function render() {
   $('#today-label').textContent = fmt(currentDay, { weekday: 'long', day: 'numeric', month: 'long' });
+  renderBanners();
   renderTasks();
   renderChores();
+}
+
+/* ---------- Banners: at most one at a time, above the tasks ---------- */
+function renderBanners() {
+  $('#banners').innerHTML = weeklyReview() || (backupDue() ? `<div class="card banner">
+      <div class="banner-title">🛟 Keep your progress safe</div>
+      <p>Copy a backup code and paste it into Notes. If Steady is ever deleted, you can restore everything.</p>
+      <div class="actions"><button class="btn primary" data-action="backup-copy">Copy code</button>
+        <button class="btn secondary" data-action="backup-later">Later</button></div></div>` : '');
+}
+
+// Shown on the first open of each week, until dismissed: a short look back at last week
+function weeklyReview() {
+  const wk = weekStart(currentDay);
+  if (S.reviewSeen === wk) return '';
+  const from = addDays(wk, -7), to = addDays(wk, -1);
+  const lines = [];
+  let strong = false;
+  S.tasks.forEach(t => {
+    const rows = dailyLog(t).filter(r => r.date >= from && r.date <= to);
+    const pages = rows.reduce((a, r) => a + r.read, 0), met = rows.filter(r => r.met).length;
+    if (!pages) return;
+    if (met >= 5) strong = true;
+    lines.push(`${t.kind === 'workbook' ? '📝' : '📖'} ${esc(t.name)}: ${pl(pages, 'page')}${met ? `, target met on ${pl(met, 'day')}` : ''}`);
+  });
+  const log = S.choreLog[from];
+  if (log && S.chores.length) {
+    const total = S.chores.reduce((a, c) => a + c.perWeek, 0);
+    const done = S.chores.reduce((a, c) => a + Math.min(log[c.id] || 0, c.perWeek), 0);
+    if (done) lines.push(`✓ Chores: ${done} of ${total}`);
+  }
+  const yoga = (S.yogaLog || []).filter(y => y.date >= from && y.date <= to).length;
+  if (yoga) lines.push(`🧘 Yoga: ${pl(yoga, 'session')}`);
+  if (!lines.length) return '';
+  return `<div class="card banner">
+    <div class="banner-head"><div class="banner-title">Last week</div>
+      <button class="icon-btn sm" data-action="dismiss-review" aria-label="Dismiss">✕</button></div>
+    ${lines.map(l => `<p class="review-line">${l}</p>`).join('')}
+    <p class="muted small">${strong ? 'A strong week. Keep it going.' : 'New week, fresh page.'}</p>
+  </div>`;
+}
+
+// A gentle nudge every two weeks to copy a backup code (deleting the app deletes the data)
+function backupDue() {
+  if (!S.tasks.length && !S.chores.length) return false;
+  if (S.backupSnooze && S.backupSnooze > currentDay) return false;
+  return diffDays(S.lastBackup || S.firstUse || currentDay, currentDay) >= 14;
+}
+async function copyBackup() {
+  try {
+    await navigator.clipboard.writeText(toCode(S));
+    S.lastBackup = currentDay; save(); render();
+    toast('Backup code copied.', 'Paste it into Notes to keep it safe.');
+    return true;
+  } catch { return false; }
 }
 
 function renderTasks() {
@@ -563,9 +648,16 @@ function taskCard(t) {
              : s.restToday ? 'Rest day' : (s.target && s.todayDone >= s.target) ? 'Today done' : LABEL[s.status];
   const restBtn = `<button class="btn secondary" data-action="rest" data-id="${t.id}" ${!s.restToday && !s.restLeft ? 'disabled' : ''}>
       ${s.restToday ? 'Undo rest' : s.restLeft ? 'Rest today' : 'No rest days'}</button>`;
+  // One tap logs exactly what's left of today's target; "Log" opens the full sheet
+  const left = Math.max(0, s.target - s.todayDone);
+  const logBtns = left > 0
+    ? `<button class="btn primary" data-action="quick" data-id="${t.id}">✓ ${t.kind === 'workbook' ? 'Did' : 'Read'} ${left}</button>
+       <button class="btn secondary" data-action="log" data-id="${t.id}">Log</button>`
+    : `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>`;
   return `<article class="card" style="--c:${COLOUR[s.status]}">
     <div class="task-head">
-      <div><h3 class="task-name">${t.kind === 'workbook' ? '📝' : '📖'} ${esc(t.name)}</h3><div class="due">${dueLabel(t, s)}</div></div>
+      <div><h3 class="task-name">${t.kind === 'workbook' ? '📝' : '📖'} ${esc(t.name)}</h3><div class="due">${dueLabel(t, s)}</div>
+        ${t.when && s.status !== 'done' ? `<div class="when">🕖 ${esc(t.when)}</div>` : ''}</div>
       <div class="head-right"><span class="chip">${chip}</span>
         <button class="icon-btn sm" data-action="edit-task" data-id="${t.id}" aria-label="Edit task">⋯</button></div>
     </div>
@@ -582,9 +674,10 @@ function taskCard(t) {
       <div class="stat"><div class="k">From tomorrow</div><div class="v">${s.nextRate == null ? 'Last day' : s.nextRate === 0 ? 'All done' : `${s.nextRate} a day`}</div></div>
       <div class="stat"><div class="k">Rest days</div><div class="v">${s.restLeft} left</div></div></div>` : ''}
     <p class="msg">${esc(message(t, s))}</p>
-    <div class="actions">${live ? `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>${restBtn}`
+    <div class="actions">${live ? logBtns + restBtn
       : s.status === 'late' ? `<button class="btn primary" data-action="log" data-id="${t.id}">Log progress</button>
-        <button class="btn secondary" data-action="fresh" data-id="${t.id}">Fresh start</button>` : ''}</div>
+        <button class="btn secondary" data-action="fresh" data-id="${t.id}">Fresh start</button>`
+      : `<button class="btn secondary" data-action="summary" data-id="${t.id}">Summary</button>`}</div>
   </article>`;
 }
 
@@ -625,6 +718,7 @@ function renderChores() {
    ===================================================================== */
 let onSheetClose = null;
 function openSheet(html, onMount, onClose) {
+  $('#toast').classList.remove('show');      // an old toast (and its Undo) mustn't sit over a new sheet
   const root = $('#sheet-root');
   root.innerHTML = `<div class="overlay"></div><div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   root.classList.add('open');
@@ -663,6 +757,8 @@ function taskForm(t) {
       <label>Already finished up to page <span class="opt">optional</span>
         <input id="f-pos" type="number" inputmode="numeric" value="${already}" placeholder="Not started"></label>
       <label>Finish by<input id="f-deadline" type="date" min="${currentDay}" value="${v.deadline}"></label>
+      <label>When will you do it? <span class="opt">optional, but it helps</span>
+        <input id="f-when" type="text" value="${esc(v.when || '')}" placeholder="e.g. after dinner, in bed" autocomplete="off"></label>
       <label>Rest days <span class="opt" id="f-hint"></span>
         <input id="f-rest" type="number" inputmode="numeric" min="0" value="${v.restTotal}"></label>
       <p class="preview" id="f-preview"></p>
@@ -718,11 +814,12 @@ function taskForm(t) {
       if (typeof r === 'string') { f('#f-error').textContent = r; return; }
       if (!r.name) { f('#f-error').textContent = 'Give it a name.'; return; }
       if (isNew) {
-        S.tasks.push({ id: uid(), name: r.name, kind: r.kind, start: r.start, end: r.end, pos: r.pos, pos0: r.pos,
+        S.tasks.push({ id: uid(), name: r.name, kind: r.kind, start: r.start, end: r.end, pos: r.pos, pos0: r.pos, when: f('#f-when').value.trim(),
           deadline: r.deadline, restTotal: r.rest, rests: [], created: currentDay,
           day: { date: currentDay, startPos: r.pos }, history: {}, doneOn: r.pos >= r.end ? currentDay : null });
       } else {
-        Object.assign(t, { name: r.name, kind: r.kind, start: r.start, end: r.end, deadline: r.deadline, restTotal: r.rest });
+        Object.assign(t, { name: r.name, kind: r.kind, start: r.start, end: r.end, deadline: r.deadline, restTotal: r.rest,
+                           when: f('#f-when').value.trim() });
         t.pos0 = clamp(t.pos0, r.start - 1, r.end);
         if (r.pos !== t.pos) setPos(t, r.pos, true);
       }
@@ -779,6 +876,8 @@ function logSheet(t) {
 /* Update a task's position, then celebrate anything worth celebrating */
 function setPos(t, p, quiet) {
   const before = stats(t);
+  const snapshot = JSON.stringify(t);                 // everything about the task before this log, for Undo
+  const undo = () => { Object.assign(t, JSON.parse(snapshot)); save(); render(); toast('Undone.'); };
   t.pos = p;
   if (t.day && t.day.date === currentDay) t.day.startPos = Math.min(t.day.startPos, p);
   t.history[currentDay] = p;
@@ -787,30 +886,76 @@ function setPos(t, p, quiet) {
   if (quiet) return;
   const after = stats(t);
   const pctB = before.done / before.total * 100, pctA = after.done / after.total * 100;
-  if (after.status === 'done' && before.status !== 'done') { toast(`You finished ${t.name}! 🎉`); confetti(); return; }
+  if (after.status === 'done' && before.status !== 'done') { finishSheet(t, undo); confetti(); return; }
   const mile = [75, 50, 25].find(m => pctB < m && pctA >= m);
-  if (mile) { toast(mile === 50 ? `Halfway through ${t.name}!` : `${mile}% of ${t.name} done!`); confetti(); return; }
+  if (mile) { toast(mile === 50 ? `Halfway through ${t.name}!` : `${mile}% of ${t.name} done!`, '', undo); confetti(); return; }
   // Lead milestones, celebrated once per task, using the lead that survives the ghost's next move
   t.leadMarks = t.leadMarks || [];
   const newMarks = [1, 3].filter(m => after.banked >= m * after.r0 && !t.leadMarks.includes(m));
   if (newMarks.length) {
     t.leadMarks.push(...newMarks); save();
-    toast(newMarks.includes(3) ? 'Three days ahead of the ghost. Huge lead! 👻' : 'A full day ahead of the ghost! 👻');
+    toast(newMarks.includes(3) ? 'Three days ahead of the ghost. Huge lead! 👻' : 'A full day ahead of the ghost! 👻', '', undo);
     confetti(); return;
   }
-  if (after.done <= before.done) { toast('Saved.'); return; }   // a correction, not progress
+  if (after.done <= before.done) { toast('Saved.', '', undo); return; }   // a correction, not progress
 
   // A motivational phrase as the main line, with the useful fact underneath
   const left = Math.max(0, after.target - after.todayDone);
   const fact = after.nextRate != null && after.nextRate < before.nextRate ? `Tomorrow is now ${after.nextRate} a day.`
              : left > 0 ? `${pl(left, 'page')} to go today.` : '';
   if (after.target && before.todayDone < after.target && after.todayDone >= after.target) {
-    toast(phrase(after.todayDone > after.target ? 'beyond' : 'target'), "Today's target done ✓");
+    toast(phrase(after.todayDone > after.target ? 'beyond' : 'target'), "Today's target done ✓", undo);
     confetti(); return;
   }
   const pool = (!after.target || after.todayDone > after.target) ? 'beyond'
              : after.status === 'behind' ? 'catchup' : 'progress';
-  toast(phrase(pool), fact);
+  toast(phrase(pool), fact, undo);
+}
+
+// The one-tap "✓ Read 9" button: logs exactly what's left of today's target
+function quickLog(t) {
+  const s = stats(t);
+  setPos(t, Math.min(t.end, t.pos + Math.max(0, s.target - s.todayDone)));
+}
+
+/* ---------- Finishing summary and sharing ---------- */
+function taskSummary(t) {
+  const rows = dailyLog(t);
+  const start = t.origin ? t.origin.date : t.created;
+  const best = rows.reduce((b, r) => (r.read > (b ? b.read : 0) ? r : b), null);
+  return { pages: rows.reduce((a, r) => a + r.read, 0), days: diffDays(start, t.doneOn || currentDay) + 1,
+           best, met: rows.filter(r => r.met).length };
+}
+function finishSheet(t, undo) {
+  const m = taskSummary(t);
+  openSheet(`<div class="sheet-head"><span></span><h3>Finished</h3><button class="link-btn" data-close>Close</button></div>
+    <div class="form finish">
+      <div class="finish-hero">🎉</div>
+      <div class="finish-title">You finished ${esc(t.name)}</div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Pages</div><div class="v">${m.pages}</div></div>
+        <div class="tile"><div class="k">Days</div><div class="v">${m.days}</div></div>
+        <div class="tile"><div class="k">Best day</div><div class="v">${m.best ? m.best.read : 0}</div></div>
+      </div>
+      <p class="muted finish-note">Target met on ${pl(m.met, 'day')}.</p>
+      <button class="btn primary wide" id="fin-share">Share</button>
+      ${undo ? '<button class="link-btn finish-undo" id="fin-undo">Not finished yet? Undo</button>' : ''}
+    </div>`, sheet => {
+    sheet.querySelector('#fin-share').onclick = () => shareProgress(t);
+    if (undo) sheet.querySelector('#fin-undo').onclick = () => { closeSheet(); undo(); };
+  });
+}
+function shareText(t) {
+  const icon = t.kind === 'workbook' ? '📝' : '📖';
+  const s = stats(t);
+  if (s.status === 'done') { const m = taskSummary(t); return `${icon} I finished ${t.name}: ${m.pages} pages in ${pl(m.days, 'day')}! (via Steady)`; }
+  const pace = s.status === 'ahead' ? `, ${leadText(s)}` : s.status === 'ontrack' ? ', right on pace' : '';
+  return `${icon} ${t.name}: ${Math.floor(s.done / s.total * 100)}% done (${s.done} of ${s.total} pages)${pace}. (via Steady)`;
+}
+async function shareProgress(t) {
+  const text = shareText(t);
+  if (navigator.share) { try { await navigator.share({ text }); } catch {} return; }
+  try { await navigator.clipboard.writeText(text); toast('Copied, ready to paste.'); } catch { toast(text); }
 }
 
 /* ---------- Reading history ----------
@@ -861,7 +1006,8 @@ function historySheet(t) {
       </div>
       <div class="hlegend"><span><i class="sw gold"></i>Target met</span><span><i class="sw tick"></i>That day's target</span></div>
       <div class="hlist">${rows.map(rowHtml).join('')}</div>
-    </div>`);
+      <button class="btn secondary wide" id="h-share">Share progress</button>
+    </div>`, sheet => { sheet.querySelector('#h-share').onclick = () => shareProgress(t); });
 }
 
 /* ---------- Fresh start ----------
@@ -1191,6 +1337,13 @@ function settingsSheet() {
       <p>Chores reset every Monday.</p>
       <p><b>Yoga</b>: add a chore and tick "Yoga". Its ▶ button opens guided flows with a timer and a soft chime at each change of pose. Finishing a flow ticks the chore. The screen stays on during a flow; if your phone is on silent, the chime may be too.</p>
 
+      <button class="btn secondary wide" id="tour-again">Show the welcome tour</button>
+
+      <h4>Daily reminder</h4>
+      <p>Steady can't send notifications, but your Calendar can. Pick a time and add a daily event; Calendar will remind you.</p>
+      <label>Time<input id="r-time" type="time" value="${S.reminderTime || '19:30'}"></label>
+      <button class="btn primary wide" id="r-add">Add to Calendar</button>
+
       <h4>Backup</h4>
       <p>Your data lives only on this phone. Removing Steady from the home screen deletes it, so copy a backup code now and then and keep it somewhere safe, such as Notes.</p>
       <button class="btn primary wide" id="b-copy">Copy backup code</button>
@@ -1203,14 +1356,14 @@ function settingsSheet() {
       <button class="btn secondary wide" id="b-restore">Restore from code</button>
     </div>`, sheet => {
     sheet.querySelector('#b-copy').onclick = async () => {
-      const code = toCode(S);
-      try { await navigator.clipboard.writeText(code); toast('Backup code copied. Paste it into Notes.'); }
-      catch {
-        const out = sheet.querySelector('#b-out');
-        out.style.display = 'block'; out.value = code; out.focus(); out.select();
-        toast('Select the code and copy it.');
-      }
+      if (await copyBackup()) return;
+      const out = sheet.querySelector('#b-out');
+      out.style.display = 'block'; out.value = toCode(S); out.focus(); out.select();
+      S.lastBackup = currentDay; save();
+      toast('Select the code and copy it.');
     };
+    sheet.querySelector('#r-add').onclick = () => addReminder(sheet.querySelector('#r-time').value || '19:30');
+    sheet.querySelector('#tour-again').onclick = () => tourSheet();
     sheet.querySelector('#b-restore').onclick = () => {
       let data;
       try { data = fromCode(sheet.querySelector('#b-in').value); } catch { data = null; }
@@ -1224,13 +1377,67 @@ function settingsSheet() {
   });
 }
 
+/* ---------- Daily reminder: a repeating Calendar event (.ics), since the app can't notify ---------- */
+function addReminder(time) {
+  const [h, m] = time.split(':');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Steady//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:steady-reminder-${Date.now()}@steady`, `DTSTAMP:${stamp}`,
+    `DTSTART:${currentDay.replace(/-/g, '')}T${h}${m}00`, 'DURATION:PT15M', 'RRULE:FREQ=DAILY',
+    'SUMMARY:Steady: time to read', 'DESCRIPTION:Open Steady and log today\'s pages.',
+    `URL:${location.origin}${location.pathname}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Time to read', 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'steady-reminder.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  S.reminderTime = time; save();
+  toast('Opening Calendar…', 'Tap "Add" to save the daily reminder.');
+}
+
+/* ---------- First-run tour ---------- */
+const TOUR = [
+  ['👋', 'Welcome to Steady', 'Add a book or workbook and a finish date. Steady works out how many pages a day you need, and keeps it updated as you go.'],
+  ['👻', 'Stay ahead of the ghost', 'The ghost on each bar moves forward at a steady pace every morning. Green means you\'re ahead, teal level, amber caught. Do more than today\'s target and tomorrow gets lighter.'],
+  ['🛌', 'Life happens', 'Rest days are built into the plan, so taking one never raises your target. And if things really pile up, a fresh start moves the ghost back beside you.'],
+  ['⏰', 'Pick a time', 'Steady can\'t send notifications, but your Calendar can. Choose a time for a daily reminder, or skip this and add one later in settings.'],
+];
+function tourSheet() {
+  let i = 0;
+  const finish = () => { S.toured = true; save(); };
+  openSheet('<div class="tour" id="tour"></div>', sheet => {
+    const draw = () => {
+      const [icon, title, text] = TOUR[i], last = i === TOUR.length - 1;
+      sheet.querySelector('#tour').innerHTML = `
+        <div class="tour-body"><div class="tour-icon">${icon}</div><div class="tour-title">${title}</div><p>${text}</p>
+          ${last ? `<div class="form"><label>Reminder time<input id="t-time" type="time" value="${S.reminderTime || '19:30'}"></label>
+            <button class="btn secondary wide" id="t-remind">Add daily reminder</button></div>` : ''}</div>
+        <div class="tour-dots">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="tour-nav">${i ? '<button class="btn secondary" id="t-back">Back</button>' : '<button class="btn secondary" id="t-skip">Skip</button>'}
+          <button class="btn primary" id="t-next">${last ? 'Get started' : 'Next'}</button></div>`;
+      const q = s => sheet.querySelector(s);
+      if (q('#t-back')) q('#t-back').onclick = () => { i--; draw(); };
+      if (q('#t-skip')) q('#t-skip').onclick = closeSheet;
+      if (q('#t-remind')) q('#t-remind').onclick = () => addReminder(q('#t-time').value || '19:30');
+      q('#t-next').onclick = () => { if (last) closeSheet(); else { i++; draw(); } };
+    };
+    draw();
+  }, finish);
+}
+
 /* ---------- Feedback ---------- */
 let toastTimer;
-function toast(text, sub) {
+function toast(text, sub, undo) {
   const el = $('#toast');
-  el.innerHTML = esc(text) + (sub ? `<span class="sub">${esc(sub)}</span>` : '');
+  el.innerHTML = `<span>${esc(text)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>`
+               + (undo ? '<button class="toast-undo">Undo</button>' : '');
+  el.classList.toggle('has-action', !!undo);
+  if (undo) el.querySelector('.toast-undo').onclick = () => { el.classList.remove('show'); undo(); };
   el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), sub ? 3200 : 2600);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 5000 : sub ? 3200 : 2600);
 }
 function confetti() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1256,10 +1463,13 @@ function confetti() {
    ===================================================================== */
 function rollover() {
   currentDay = todayStr();
+  // First use: for an existing install, the earliest task start (so a never-backed-up phone gets the reminder)
+  S.firstUse = S.firstUse || [currentDay, ...S.tasks.map(t => t.origin ? t.origin.date : t.created)].sort()[0];
   S.tasks.forEach(t => { if (!t.day || t.day.date !== currentDay) t.day = { date: currentDay, startPos: t.pos }; });
   const missed = missedDays();
   if (missed.length) { save(); render(); askMissed(missed); }
   else { S.lastOpen = currentDay; save(); render(); }
+  if (!S.toured && !S.tasks.length && !S.chores.length && !missed.length) tourSheet();
 }
 const checkDay = () => { if (todayStr() !== currentDay) { closeSheet(); rollover(); } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
@@ -1276,6 +1486,11 @@ document.addEventListener('click', e => {
     case 'log': return logSheet(t);
     case 'history': return historySheet(t);
     case 'fresh': return freshSheet(t);
+    case 'quick': return quickLog(t);
+    case 'summary': return finishSheet(t);
+    case 'dismiss-review': S.reviewSeen = weekStart(currentDay); save(); return render();
+    case 'backup-copy': return copyBackup().then(ok => { if (!ok) settingsSheet(); });
+    case 'backup-later': S.backupSnooze = addDays(currentDay, 7); save(); return render();
     case 'rest': return toggleRest(t);
     case 'add-chore': return choreForm();
     case 'edit-chore': return choreForm(S.chores.find(c => c.id === id));

@@ -20,6 +20,18 @@ Live: https://vcanela.github.io/steady-app/
 
 All of this lives in `stats()` in `index.html`.
 
+## Habit helpers
+
+- **One-tap log**: "✓ Read 9" on each card logs exactly what's left of today's target; "Log" opens the full sheet.
+- **Undo**: every log's toast offers Undo for 5 seconds (it restores a snapshot of the whole task). Opening a sheet clears any toast.
+- **When will you do it?**: an optional plan per task (an implementation intention), shown on the card.
+- **Daily reminder**: the app can't notify, so Settings (and the tour) generate a repeating Calendar event (`.ics`) at a chosen time; Calendar sends the notification.
+- **Monday look back**: on the first open of each week, a dismissible card summarises last week (pages and target days per task, chores, yoga).
+- **Finishing summary**: finishing a task opens a summary (pages, days, best day, target days) with Share and "Not finished yet? Undo". Finished cards keep a Summary button.
+- **Share progress**: from the history sheet or the summary, via the iPhone share sheet (clipboard as a fallback).
+- **Backup reminder**: a banner every 14 days without a backup (from first use, or the oldest task on existing installs); "Later" snoozes for a week.
+- **Welcome tour**: four screens on a fresh install (not shown to existing users); can be replayed from Settings.
+
 ## Yoga
 
 A weekly chore with "Yoga" ticked gets a ▶ button that opens four set flows (5 to 15 minutes). The player shows each pose with a one-line cue, a countdown ring, the next pose, pause/back/skip and an optional breathing pacer, with a soft Web Audio chime at each change (no voice, no vibration: iPhone web apps can't vibrate). Finishing a flow ticks the chore and is recorded in `S.yogaLog`; ending early doesn't count.
